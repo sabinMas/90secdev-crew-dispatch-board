@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0f1115">
+<title>Crew Dispatch Board</title>
+<style>
+  :root{
+    --bg:#0f1115;
+    --panel:#171a21;
+    --panel-2:#1e222b;
+    --line:#2a2f3a;
+    --text:#e6e9ef;
+    --muted:#8b93a3;
+    --accent:#4f9dff;
+    --enroute:#f0b429;
+    --onsite:#3fb6ff;
+    --done:#35c08a;
+    --danger:#ff5d6c;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    display:flex;flex-direction:column;
+    overscroll-behavior:none;
+  }
+  header{
+    padding:12px 14px calc(12px + env(safe-area-inset-bottom,0)) 14px;
+    padding-top:calc(12px + env(safe-area-inset-top,0));
+    background:linear-gradient(180deg,#141821,#0f1115);
+    border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    position:sticky;top:0;z-index:20;
+  }
+  header h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px;flex:1;}
+  header .date{color:var(--muted);font-size:12px;width:100%;order:3;margin-top:2px;}
+  button{
+    font:inherit;color:var(--text);background:var(--panel-2);
+    border:1px solid var(--line);border-radius:10px;padding:8px 12px;
+    cursor:pointer;transition:background .15s,border-color .15s;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  button:active{background:#2a2f3a;}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#06121f;font-weight:650;}
+  button.ghost{background:transparent;}
+
+  /* Summary strip */
+  .summary{
+    display:flex;gap:10px;overflow-x:auto;padding:12px 14px;
+    border-bottom:1px solid var(--line);background:var(--panel);
+    scrollbar-width:none;
+  }
+  .summary::-webkit-scrollbar{display:none;}
+  .stat{
+    flex:0 0 auto;min-width:92px;background:var(--panel-2);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px;
+  }
+  .stat .n{font-size:22px;font-weight:700;line-height:1;}
+  .stat .l{font-size:11px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.5px;}
+  .stat.enroute .n{color:var(--enroute);}
+  .stat.onsite .n{color:var(--onsite);}
+  .stat.done .n{color:var(--done);}
+  .stat.clash{border-color:rgba(255,93,108,.5);background:rgba(255,93,108,.08);}
+  .stat.clash .n{color:var(--danger);}
+
+  /* Board */
+  .board{
+    flex:1;display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;
+    padding:14px;align-items:stretch;scroll-snap-type:x proximity;
+  }
+  .col{
+    flex:0 0 82%;max-width:320px;display:flex;flex-direction:column;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    scroll-snap-align:start;min-height:0;
+  }
+  @media(min-width:640px){.col{flex-basis:300px;}}
+  .col-head{
+    padding:12px 14px;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:10px;position:relative;
+  }
+  .dot{width:10px;height:10px;border-radius:50%;flex:0 0 auto;}
+  .col-head .name{font-weight:650;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .col-head .count{color:var(--muted);font-size:12px;background:var(--panel-2);padding:2px 8px;border-radius:20px;border:1px solid var(--line);}
+  .col-head .del{color:var(--muted);background:none;border:none;padding:4px 6px;font-size:16px;}
+  .col.unassigned{border-color:#3a3350;}
+  .col.unassigned .col-head{background:#1b1826;}
+
+  .cards{
+    flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:10px;
+    min-height:60px;
+  }
+  .cards.drop-hover{background:rgba(79,157,255,.08);outline:2px dashed var(--accent);outline-offset:-6px;border-radius:12px;}
+  .empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 8px;border:1px dashed var(--line);border-radius:10px;}
+
+  .card{
+    background:var(--panel-2);border:1px solid var(--line);border-radius:12px;
+    padding:10px 12px;cursor:grab;position:relative;
+    border-left:4px solid var(--muted);
+    transition:transform .12s,box-shadow .12s,opacity .12s;
+    touch-action:manipulation;
+  }
+  .card:active{cursor:grabbing;}
+  .card.dragging{opacity:.4;}
+  .card.picked{box-shadow:0 0 0 2px var(--accent),0 8px 20px rgba(0,0,0,.4);transform:scale(1.02);}
+  .card.s-enroute{border-left-color:var(--enroute);}
+  .card.s-onsite{border-left-color:var(--onsite);}
+  .card.s-done{border-left-color:var(--done);}
+  .card.conflict{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger),0 0 14px rgba(255,93,108,.25);background:rgba(255,93,108,.07);}
+  .card .clash{color:var(--danger);font-size:12px;font-weight:650;margin-top:6px;display:flex;align-items:center;gap:5px;}
+  .card .top{display:flex;align-items:center;gap:8px;margin-bottom:4px;}
+  .card .time{font-variant-numeric:tabular-nums;font-weight:650;font-size:13px;color:var(--text);}
+  .card .title{font-weight:600;margin:2px 0;word-break:break-word;}
+  .card .addr{color:var(--muted);font-size:13px;word-break:break-word;}
+  .card .foot{display:flex;align-items:center;gap:8px;margin-top:8px;}
+  .badge{
+    font-size:11px;font-weight:650;padding:3px 9px;border-radius:20px;
+    text-transform:uppercase;letter-spacing:.4px;border:1px solid transparent;
+  }
+  .badge.enroute{color:var(--enroute);background:rgba(240,180,41,.12);border-color:rgba(240,180,41,.3);}
+  .badge.onsite{color:var(--onsite);background:rgba(63,182,255,.12);border-color:rgba(63,182,255,.3);}
+  .badge.done{color:var(--done);background:rgba(53,192,138,.12);border-color:rgba(53,192,138,.3);}
+  .card .spacer{flex:1;}
+  .iconbtn{background:none;border:none;color:var(--muted);padding:4px;font-size:15px;}
+
+  .hint{color:var(--muted);font-size:12px;padding:0 14px 10px;}
+
+  /* Move sheet (tap to move) */
+  .sheet-wrap{
+    position:fixed;inset:0;z-index:50;display:none;
+    align-items:flex-end;justify-content:center;
+    background:rgba(0,0,0,.55);
+  }
+  .sheet-wrap.open{display:flex;}
+  .sheet{
+    width:100%;max-width:520px;background:var(--panel);
+    border-radius:18px 18px 0 0;border:1px solid var(--line);border-bottom:none;
+    padding:14px 14px calc(16px + env(safe-area-inset-bottom,0));
+    max-height:80vh;overflow-y:auto;
+    animation:up .2s ease;
+  }
+  @keyframes up{from{transform:translateY(30px);opacity:.6;}to{transform:none;opacity:1;}}
+  .sheet h3{margin:4px 0 12px;font-size:15px;}
+  .sheet .lbl{font-size:12px;color:var(--muted);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.5px;}
+  .opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .opt{
+    text-align:left;justify-content:flex-start;padding:12px;border-radius:12px;
+    background:var(--panel-2);
+  }
+  .opt.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
+  .status-row{display:flex;gap:8px;}
+  .status-row button{flex:1;justify-content:center;}
+  .sheet input{
+    width:100%;background:var(--panel-2);border:1px solid var(--line);
+    color:var(--text);border-radius:10px;padding:10px 12px;font:inherit;margin-bottom:8px;
+  }
+
+  /* Modal form */
+  .modal-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px;}
+  .modal-wrap.open{display:flex;}
+  .modal{width:100%;max-width:420px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;}
+  .modal h3{margin:0 0 12px;}
+  .modal label{font-size:12px;color:var(--muted);display:block;margin:10px 0 5px;text-transform:uppercase;letter-spacing:.5px;}
+  .modal input,.modal select{width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font:inherit;}
+  .modal .row{display:flex;gap:10px;}
+  .modal .row>div{flex:1;}
+  .modal .warn{
+    display:none;margin-top:12px;padding:9px 11px;border-radius:10px;
+    background:rgba(255,93,108,.1);border:1px solid rgba(255,93,108,.4);
+    color:var(--danger);font-size:13px;font-weight:600;
+  }
+  .modal .warn.show{display:block;}
+  .modal .actions{display:flex;gap:10px;margin-top:16px;}
+  .modal .actions button{flex:1;justify-content:center;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🚐 Crew Dispatch</h1>
+  <button class="ghost" id="addCrewBtn" title="Add crew">+ Crew</button>
+  <button class="primary" id="addJobBtn">+ Job</button>
+  <div class="date" id="todayDate"></div>
+</header>
+
+<div class="summary" id="summary"></div>
+
+<div class="hint">Drag a card between columns, or tap a card to move it &amp; set status.</div>
+
+<div class="board" id="board"></div>
+
+<!-- Move / status sheet -->
+<div class="sheet-wrap" id="sheetWrap">
+  <div class="sheet" id="sheet">
+    <h3 id="sheetTitle">Move job</h3>
+    <div class="lbl">Status</div>
+    <div class="status-row" id="sheetStatus">
+      <button data-status="enroute">En route</button>
+      <button data-status="onsite">On site</button>
+      <button data-status="done">Done</button>
+    </div>
+    <div class="lbl">Assign to</div>
+    <div class="opt-grid" id="sheetCrews"></div>
+    <div class="actions" style="display:flex;gap:10px;margin-top:16px;">
+      <button class="ghost" id="sheetEdit">Edit</button>
+      <button class="ghost" id="sheetDelete" style="color:var(--danger)">Delete</button>
+      <button class="primary" id="sheetClose" style="flex:1">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit job modal -->
+<div class="modal-wrap" id="modalWrap">
+  <div class="modal">
+    <h3 id="modalTitle">New job</h3>
+    <label>Job / customer</label>
+    <input id="fTitle" placeholder="e.g. Water heater — Smith">
+    <label>Address</label>
+    <input id="fAddr" placeholder="e.g. 142 Oak St">
+    <div class="row">
+      <div>
+        <label>Time slot</label>
+        <input id="fTime" type="time" value="09:00">
+      </div>
+      <div>
+        <label>Status</label>
+        <select id="fStatus">
+          <option value="enroute">En route</option>
+          <option value="onsite">On site</option>
+          <option value="done">Done</option>
+        </select>
+      </div>
+    </div>
+    <label>Assign to</label>
+    <select id="fCrew"></select>
+    <div class="warn" id="fWarn">⚠ <span id="fWarnText"></span></div>
+    <div class="actions">
+      <button class="ghost" id="modalCancel">Cancel</button>
+      <button class="primary" id="modalSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add crew modal -->
+<div class="modal-wrap" id="crewModalWrap">
+  <div class="modal">
+    <h3>New crew member</h3>
+    <label>Name</label>
+    <input id="cName" placeholder="e.g. Jordan">
+    <div class="actions">
+      <button class="ghost" id="crewCancel">Cancel</button>
+      <button class="primary" id="crewSave">Add</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  const STORE_KEY = "crewDispatchBoard.v1";
+  const UNASSIGNED = "__unassigned__";
+  const STATUS = {
+    enroute:{label:"En route"},
+    onsite:{label:"On site"},
+    done:{label:"Done"}
+  };
+  const CREW_COLORS = ["#4f9dff","#35c08a","#f0b429","#c08af0","#ff7a59","#3fb6ff","#f06ab4","#8ad35c"];
+
+  /* ---------- state ---------- */
+  let state = load();
+
+  function load(){
+    try{
+      const raw = localStorage.getItem(STORE_KEY);
+      if(raw){ const s = JSON.parse(raw); if(s && s.crews && s.jobs) return s; }
+    }catch(e){ /* ignore corrupt */ }
+    return seed();
+  }
+
+  function seed(){
+    const crews = [
+      {id:id(), name:"Jordan"},
+      {id:id(), name:"Priya"},
+      {id:id(), name:"Marcus"}
+    ];
+    const jobs = [
+      {id:id(), title:"Water heater — Smith", addr:"142 Oak St", time:"08:30", status:"done",    crew:crews[0].id},
+      {id:id(), title:"AC tune-up — Lee",      addr:"9 Maple Ave",  time:"10:00", status:"onsite",  crew:crews[0].id},
+      {id:id(), title:"Leak repair — Gomez",   addr:"77 Pine Rd",   time:"11:15", status:"enroute", crew:crews[1].id},
+      {id:id(), title:"Furnace install — Chu", addr:"310 Birch Ln", time:"13:00", status:"enroute", crew:crews[2].id},
+      {id:id(), title:"Drain clog — Patel",    addr:"5 Cedar Ct",   time:"14:30", status:"enroute", crew:UNASSIGNED},
+      {id:id(), title:"Thermostat — Nguyen",   addr:"88 Elm Blvd",  time:"16:00", status:"enroute", crew:UNASSIGNED}
+    ];
+    return {crews, jobs};
+  }
+
+  function save(){
+    try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){}
+  }
+
+  function id(){ return "x"+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+  function crewColor(cid){
+    const i = state.crews.findIndex(c=>c.id===cid);
+    return i<0 ? "#6b7280" : CREW_COLORS[i % CREW_COLORS.length];
+  }
+  function jobsFor(cid){
+    return state.jobs.filter(j=>j.crew===cid)
+      .sort((a,b)=> (a.time||"").localeCompare(b.time||""));
+  }
+  // Set of job ids double-booked: same (assigned) crew AND same time slot.
+  function conflictSet(){
+    const byKey = {}, clash = new Set();
+    state.jobs.forEach(j=>{
+      if(j.crew===UNASSIGNED || !j.time) return;
+      const k = j.crew+"@"+j.time;
+      (byKey[k] = byKey[k] || []).push(j.id);
+    });
+    Object.values(byKey).forEach(ids=>{ if(ids.length>1) ids.forEach(i=>clash.add(i)); });
+    return clash;
+  }
+  // Does a candidate {crew,time} (optionally excluding a job id) clash with an existing booking?
+  function clashesWith(crew, time, exceptId){
+    if(crew===UNASSIGNED || !time) return null;
+    return state.jobs.find(j=> j.id!==exceptId && j.crew===crew && j.time===time) || null;
+  }
+  function fmtTime(t){
+    if(!t) return "--:--";
+    const [h,m] = t.split(":").map(Number);
+    const ap = h>=12 ? "PM":"AM";
+    const h12 = ((h+11)%12)+1;
+    return h12+":"+String(m).padStart(2,"0")+" "+ap;
+  }
+
+  /* ---------- render ---------- */
+  const boardEl   = document.getElementById("board");
+  const summaryEl = document.getElementById("summary");
+  let clashSet = new Set();
+
+  function render(){
+    clashSet = conflictSet();
+    renderSummary();
+    renderBoard();
+    save();
+  }
+
+  function renderSummary(){
+    const total = state.jobs.length;
+    const by = {enroute:0,onsite:0,done:0};
+    state.jobs.forEach(j=> by[j.status]!=null && by[j.status]++ );
+    const un = state.jobs.filter(j=>j.crew===UNASSIGNED).length;
+    const stats = [
+      {n:total, l:"Jobs", cls:""},
+      {n:by.enroute, l:"En route", cls:"enroute"},
+      {n:by.onsite, l:"On site", cls:"onsite"},
+      {n:by.done, l:"Done", cls:"done"},
+      {n:un, l:"Unassigned", cls:""},
+      {n:state.crews.length, l:"Crew", cls:""}
+    ];
+    if(clashSet.size) stats.push({n:clashSet.size, l:"Conflicts", cls:"clash"});
+    summaryEl.innerHTML = stats.map(s=>
+      `<div class="stat ${s.cls}"><div class="n">${s.n}</div><div class="l">${s.l}</div></div>`
+    ).join("");
+  }
+
+  function columnHTML(cid, name, isUn){
+    const list = jobsFor(cid);
+    const dot = isUn ? "#8b7bd0" : crewColor(cid);
+    const cards = list.length
+      ? list.map(cardHTML).join("")
+      : `<div class="empty">No jobs</div>`;
+    const del = isUn ? "" : `<button class="del" data-delcrew="${cid}" title="Remove crew">✕</button>`;
+    return `<div class="col ${isUn?"unassigned":""}" data-col="${cid}">
+      <div class="col-head">
+        <span class="dot" style="background:${dot}"></span>
+        <span class="name">${esc(name)}</span>
+        <span class="count">${list.length}</span>
+        ${del}
+      </div>
+      <div class="cards" data-drop="${cid}">${cards}</div>
+    </div>`;
+  }
+
+  function cardHTML(j){
+    const clash = clashSet.has(j.id);
+    return `<div class="card s-${j.status}${clash?" conflict":""}" draggable="true" data-job="${j.id}">
+      <div class="top">
+        <span class="time">${fmtTime(j.time)}</span>
+      </div>
+      <div class="title">${esc(j.title)}</div>
+      ${j.addr?`<div class="addr">📍 ${esc(j.addr)}</div>`:""}
+      <div class="foot">
+        <span class="badge ${j.status}">${STATUS[j.status]?STATUS[j.status].label:j.status}</span>
+      </div>
+      ${clash?`<div class="clash">⚠ Double-booked at ${fmtTime(j.time)}</div>`:""}
+    </div>`;
+  }
+
+  function renderBoard(){
+    let html = columnHTML(UNASSIGNED, "📋 Unassigned", true);
+    state.crews.forEach(c=> html += columnHTML(c.id, c.name, false) );
+    boardEl.innerHTML = html;
+    wireDnd();
+  }
+
+  /* ---------- drag & drop ---------- */
+  let dragId = null;
+
+  function wireDnd(){
+    boardEl.querySelectorAll(".card").forEach(card=>{
+      card.addEventListener("dragstart", e=>{
+        dragId = card.dataset.job;
+        card.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        try{ e.dataTransfer.setData("text/plain", dragId); }catch(_){}
+      });
+      card.addEventListener("dragend", ()=>{
+        card.classList.remove("dragging");
+        dragId = null;
+        boardEl.querySelectorAll(".drop-hover").forEach(x=>x.classList.remove("drop-hover"));
+      });
+    });
+
+    boardEl.querySelectorAll(".cards").forEach(zone=>{
+      zone.addEventListener("dragover", e=>{
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        zone.classList.add("drop-hover");
+      });
+      zone.addEventListener("dragleave", e=>{
+        if(!zone.contains(e.relatedTarget)) zone.classList.remove("drop-hover");
+      });
+      zone.addEventListener("drop", e=>{
+        e.preventDefault();
+        zone.classList.remove("drop-hover");
+        const jid = dragId || (e.dataTransfer && e.dataTransfer.getData("text/plain"));
+        if(jid) moveJob(jid, zone.dataset.drop);
+      });
+    });
+  }
+
+  function moveJob(jid, crewId){
+    const j = state.jobs.find(x=>x.id===jid);
+    if(!j || j.crew===crewId) return;
+    j.crew = crewId;
+    render();
+  }
+
+  /* ---------- tap to open sheet ---------- */
+  let activeJob = null;
+
+  boardEl.addEventListener("click", e=>{
+    const del = e.target.closest("[data-delcrew]");
+    if(del){ removeCrew(del.dataset.delcrew); return; }
+    const card = e.target.closest(".card");
+    if(card) openSheet(card.dataset.job);
+  });
+
+  const sheetWrap = document.getElementById("sheetWrap");
+  const sheetTitle = document.getElementById("sheetTitle");
+  const sheetCrews = document.getElementById("sheetCrews");
+  const sheetStatus = document.getElementById("sheetStatus");
+
+  function openSheet(jid){
+    const j = state.jobs.find(x=>x.id===jid);
+    if(!j) return;
+    activeJob = jid;
+    sheetTitle.textContent = j.title || "Job";
+    // status buttons
+    sheetStatus.querySelectorAll("button").forEach(b=>{
+      b.classList.toggle("primary", b.dataset.status===j.status);
+    });
+    // crew options
+    let opts = `<button class="opt ${j.crew===UNASSIGNED?"active":""}" data-assign="${UNASSIGNED}">📋 Unassigned</button>`;
+    state.crews.forEach(c=>{
+      opts += `<button class="opt ${j.crew===c.id?"active":""}" data-assign="${c.id}">
+        <span class="dot" style="background:${crewColor(c.id)};margin-right:4px"></span>${esc(c.name)}</button>`;
+    });
+    sheetCrews.innerHTML = opts;
+    sheetWrap.classList.add("open");
+  }
+  function closeSheet(){ sheetWrap.classList.remove("open"); activeJob=null; }
+
+  sheetStatus.addEventListener("click", e=>{
+    const b = e.target.closest("button[data-status]");
+    if(!b || !activeJob) return;
+    const j = state.jobs.find(x=>x.id===activeJob);
+    j.status = b.dataset.status;
+    sheetStatus.querySelectorAll("button").forEach(x=>x.classList.toggle("primary", x===b));
+    render();
+  });
+
+  sheetCrews.addEventListener("click", e=>{
+    const b = e.target.closest("button[data-assign]");
+    if(!b || !activeJob) return;
+    const j = state.jobs.find(x=>x.id===activeJob);
+    j.crew = b.dataset.assign;
+    sheetCrews.querySelectorAll(".opt").forEach(x=>x.classList.toggle("active", x===b));
+    render();
+  });
+
+  document.getElementById("sheetClose").addEventListener("click", closeSheet);
+  sheetWrap.addEventListener("click", e=>{ if(e.target===sheetWrap) closeSheet(); });
+  document.getElementById("sheetDelete").addEventListener("click", ()=>{
+    if(!activeJob) return;
+    state.jobs = state.jobs.filter(j=>j.id!==activeJob);
+    closeSheet(); render();
+  });
+  document.getElementById("sheetEdit").addEventListener("click", ()=>{
+    const jid = activeJob; closeSheet(); openModal(jid);
+  });
+
+  /* ---------- add / edit modal ---------- */
+  const modalWrap = document.getElementById("modalWrap");
+  const fTitle=document.getElementById("fTitle"), fAddr=document.getElementById("fAddr"),
+        fTime=document.getElementById("fTime"), fStatus=document.getElementById("fStatus"),
+        fCrew=document.getElementById("fCrew"), modalTitle=document.getElementById("modalTitle");
+  const fWarn=document.getElementById("fWarn"), fWarnText=document.getElementById("fWarnText");
+  let editId = null;
+
+  function refreshWarn(){
+    const hit = clashesWith(fCrew.value, fTime.value, editId);
+    if(hit){
+      const cr = state.crews.find(c=>c.id===hit.crew);
+      fWarnText.textContent = `${cr?cr.name:"Crew"} already has "${hit.title}" at ${fmtTime(fTime.value)}.`;
+      fWarn.classList.add("show");
+    }else{
+      fWarn.classList.remove("show");
+    }
+  }
+  fTime.addEventListener("input", refreshWarn);
+  fCrew.addEventListener("change", refreshWarn);
+
+  function crewOptions(sel){
+    let o = `<option value="${UNASSIGNED}">📋 Unassigned</option>`;
+    state.crews.forEach(c=> o += `<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.name)}</option>`);
+    return o;
+  }
+
+  function openModal(jid){
+    editId = jid || null;
+    const j = jid ? state.jobs.find(x=>x.id===jid) : null;
+    modalTitle.textContent = j ? "Edit job" : "New job";
+    fTitle.value = j?j.title:"";
+    fAddr.value  = j?j.addr:"";
+    fTime.value  = j?j.time:"09:00";
+    fStatus.value= j?j.status:"enroute";
+    fCrew.innerHTML = crewOptions(j?j.crew:UNASSIGNED);
+    refreshWarn();
+    modalWrap.classList.add("open");
+    setTimeout(()=>fTitle.focus(),50);
+  }
+  function closeModal(){ modalWrap.classList.remove("open"); editId=null; }
+
+  document.getElementById("addJobBtn").addEventListener("click", ()=>openModal(null));
+  document.getElementById("modalCancel").addEventListener("click", closeModal);
+  modalWrap.addEventListener("click", e=>{ if(e.target===modalWrap) closeModal(); });
+  document.getElementById("modalSave").addEventListener("click", ()=>{
+    const title = fTitle.value.trim();
+    if(!title){ fTitle.focus(); return; }
+    if(editId){
+      const j = state.jobs.find(x=>x.id===editId);
+      Object.assign(j,{title, addr:fAddr.value.trim(), time:fTime.value, status:fStatus.value, crew:fCrew.value});
+    }else{
+      state.jobs.push({id:id(), title, addr:fAddr.value.trim(), time:fTime.value, status:fStatus.value, crew:fCrew.value});
+    }
+    closeModal(); render();
+  });
+
+  /* ---------- add crew ---------- */
+  const crewModalWrap = document.getElementById("crewModalWrap");
+  const cName = document.getElementById("cName");
+  document.getElementById("addCrewBtn").addEventListener("click", ()=>{
+    cName.value=""; crewModalWrap.classList.add("open"); setTimeout(()=>cName.focus(),50);
+  });
+  document.getElementById("crewCancel").addEventListener("click", ()=>crewModalWrap.classList.remove("open"));
+  crewModalWrap.addEventListener("click", e=>{ if(e.target===crewModalWrap) crewModalWrap.classList.remove("open"); });
+  document.getElementById("crewSave").addEventListener("click", ()=>{
+    const n = cName.value.trim();
+    if(!n) return;
+    state.crews.push({id:id(), name:n});
+    crewModalWrap.classList.remove("open");
+    render();
+  });
+  cName.addEventListener("keydown", e=>{ if(e.key==="Enter") document.getElementById("crewSave").click(); });
+
+  function removeCrew(cid){
+    const c = state.crews.find(x=>x.id===cid);
+    const n = jobsFor(cid).length;
+    if(!confirm(`Remove ${c?c.name:"crew"}?${n?` Their ${n} job(s) move to Unassigned.`:""}`)) return;
+    state.jobs.forEach(j=>{ if(j.crew===cid) j.crew=UNASSIGNED; });
+    state.crews = state.crews.filter(x=>x.id!==cid);
+    render();
+  }
+
+  /* ---------- date + keyboard ---------- */
+  document.getElementById("todayDate").textContent =
+    new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric",year:"numeric"});
+
+  document.addEventListener("keydown", e=>{
+    if(e.key==="Escape"){ closeSheet(); closeModal(); crewModalWrap.classList.remove("open"); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
